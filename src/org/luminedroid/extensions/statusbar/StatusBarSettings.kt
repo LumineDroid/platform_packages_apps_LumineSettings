@@ -25,27 +25,13 @@ class StatusBarSettings :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         addPreferencesFromResource(R.xml.extensions_statusbar)
-
-        coloredIcons = findPreference(KEY_COLORED_ICONS)!!
-        coloredIcons.onPreferenceChangeListener = this
     }
 
-    override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
-        val context = requireContext()
-
-        when (preference) {
-            coloredIcons -> {
-                SystemUtils.showSystemUiRestartDialog(context)
-                return true
-            }
-        }
-        return false
-    }
+    override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean = false
 
     override fun getMetricsCategory(): Int = MetricsEvent.LUMINEDROID
 
     companion object {
-        private const val KEY_COLORED_ICONS = "statusbar_colored_icons"
 
         @JvmField
         val SEARCH_INDEX_DATA_PROVIDER =

@@ -30,76 +30,13 @@ class QuickSettings :
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         addPreferencesFromResource(R.xml.extensions_quicksettings)
-
-        val resolver: ContentResolver = requireActivity().contentResolver
-
-        // Get max_shade_window_blur_radius from SystemUI
-        val sysUiContext: Context =
-            try {
-                requireContext()
-                    .createPackageContext(
-                        SYSTEMUI_PKG,
-                        Context.CONTEXT_IGNORE_SECURITY or Context.CONTEXT_INCLUDE_CODE,
-                    )
-            } catch (e: NameNotFoundException) {
-                requireContext()
-            }
-
-        val sysUiRes: Resources = sysUiContext.resources
-        val resId = sysUiRes.getIdentifier(CONFIG, "dimen", SYSTEMUI_PKG)
-        val defBlurRadiusPx = sysUiRes.getDimensionPixelSize(resId)
-        val density = resources.displayMetrics.density
-        val defBlurRadius = (defBlurRadiusPx / density).roundToInt()
-
-        ShadeBlurRadiusPref = findPreference<CustomSeekBarPreference>(SHADE_BLUR_RADIUS)!!
-        ShadeBlurRadiusPref.setDefaultValue(defBlurRadius)
-        ShadeBlurRadiusPref.onPreferenceChangeListener = this
-
-        val shadeBlurRadius =
-            Settings.System.getIntForUser(
-                resolver,
-                SHADE_BLUR_RADIUS,
-                defBlurRadius,
-                UserHandle.USER_CURRENT,
-            )
-        ShadeBlurRadiusPref.value = shadeBlurRadius
-
-        val blurEnabled =
-            Settings.Global.getInt(resolver, Settings.Global.DISABLE_WINDOW_BLURS, 0) == 0
-
-        ShadeBlurRadiusPref.isEnabled = blurEnabled
-        if (!blurEnabled) {
-            ShadeBlurRadiusPref.summary = "System blur is disabled"
-        } else {
-            ShadeBlurRadiusPref.setSummary(R.string.shade_blur_radius_summary)
-        }
     }
 
-    override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
-        val resolver = requireActivity().contentResolver
-
-        return when (preference) {
-            ShadeBlurRadiusPref -> {
-                val value = newValue as Int
-                Settings.System.putIntForUser(
-                    resolver,
-                    SHADE_BLUR_RADIUS,
-                    value,
-                    UserHandle.USER_CURRENT,
-                )
-                true
-            }
-
-            else -> false
-        }
-    }
+    override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean = false
 
     override fun getMetricsCategory(): Int = MetricsEvent.LUMINEDROID
 
     companion object {
-        private const val SYSTEMUI_PKG = "com.android.systemui"
-        private const val CONFIG = "max_shade_window_blur_radius"
-        private const val SHADE_BLUR_RADIUS = "shade_blur_radius"
 
         @JvmField
         val SEARCH_INDEX_DATA_PROVIDER =

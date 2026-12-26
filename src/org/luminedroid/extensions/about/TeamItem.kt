@@ -1,5 +1,5 @@
 //
-// SPDX-FileCopyrightText: 2026 LumineDroid
+// SPDX-FileCopyrightText: LumineDroid
 // SPDX-License-Identifier: Apache-2.0
 //
 

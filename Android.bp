@@ -14,15 +14,20 @@ filegroup {
 }
 
 genrule {
-   name: "LumineSettings-res",
-   tools: ["soong_zip"],
-   srcs: [
-       "res/**/*"
-   ],
-   out: ["LumineSettings-res.zip"],
-   cmd: "INPUTS=($(in)) && "
-       + "RES_DIR=$$(dirname $$(dirname $${INPUTS[0]})) && "
-       + "$(location soong_zip) -o $(out) -C $$RES_DIR -D $$RES_DIR"
+    name: "LumineSettings-res",
+    tools: ["soong_zip"],
+    srcs: [
+        "res/**/*",
+    ],
+    out: ["LumineSettings-res.zip"],
+    cmd: "RES_DIR=\"\" && "
+        + "for f in $(in); do "
+        + "case \"$$f\" in "
+        + "*/res/*) RES_DIR=\"$${f%%/res/*}/res\"; break ;; "
+        + "res/*) RES_DIR=\"res\"; break ;; "
+        + "esac; done && "
+        + "test -n \"$$RES_DIR\" && "
+        + "$(location soong_zip) -o $(out) -C \"$$RES_DIR\" -D \"$$RES_DIR\"",
 }
 
 filegroup {

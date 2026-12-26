@@ -1,31 +1,34 @@
+//
+// SPDX-FileCopyrightText: LumineDroid
+// SPDX-License-Identifier: Apache-2.0
+//
+
 package org.luminedroid.widget
 
-import android.app.WallpaperManager
 import android.content.Context
 import android.graphics.RenderEffect
 import android.graphics.Shader
+import android.os.Build
 import android.util.AttributeSet
-import android.widget.ImageView
+import org.luminedroid.utils.WallpaperView
 
 class WallpaperBlurView
-    @JvmOverloads
-    constructor(
-        private val contextM: Context,
-        attrs: AttributeSet? = null,
-        defStyleAttr: Int = 0,
-    ) : ImageView(contextM, attrs, defStyleAttr) {
-        init {
-            setRenderEffect(RenderEffect.createBlurEffect(18f, 18f, Shader.TileMode.CLAMP))
-        }
+@JvmOverloads
+constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0,
+) : WallpaperView(context, attrs, defStyleAttr) {
 
-        override fun onSizeChanged(
-            w: Int,
-            h: Int,
-            oldw: Int,
-            oldh: Int,
-        ) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            val wallpaperManager = WallpaperManager.getInstance(contextM)
-            setImageDrawable(wallpaperManager.drawable)
+    init {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setRenderEffect(
+                RenderEffect.createBlurEffect(BLUR_RADIUS_PX, BLUR_RADIUS_PX, Shader.TileMode.CLAMP)
+            )
         }
     }
+
+    companion object {
+        private const val BLUR_RADIUS_PX = 18f
+    }
+}

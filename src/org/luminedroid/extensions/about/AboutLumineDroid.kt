@@ -1,34 +1,63 @@
-/*
- * SPDX-FileCopyrightText: 2026 LumineDroid
- * SPDX-License-Identifier: Apache-2.0
- */
+//
+// SPDX-FileCopyrightText: LumineDroid
+// SPDX-License-Identifier: Apache-2.0
+//
 
 package org.luminedroid.extensions.about
 
-import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
+import android.util.LruCache
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -40,19 +69,45 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.settings.R
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.luminedroid.extensions.LumineExtensionsTheme
+import org.luminedroid.extensions.about.AboutLumineDroidFragment.Tab
+import org.luminedroid.utils.IntentUtils
+
+private const val AVATAR_TAG = "GithubAvatar"
+private const val AVATAR_CACHE_ENTRIES = 32
+private const val AVATAR_CONNECT_TIMEOUT_MS = 5_000
+private const val AVATAR_READ_TIMEOUT_MS = 5_000
+private const val AVATAR_MAX_BYTES = 512 * 1024
+private const val AVATAR_REQUEST_SIZE_PX = 96
+private const val AVATAR_TARGET_PX = 160
+
+private val GITHUB_USERNAME_REGEX = Regex("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+private object AvatarMemoryCache {
+    private val cache = LruCache<String, ImageBitmap>(AVATAR_CACHE_ENTRIES)
+
+    private fun keyOf(username: String): String = username.trim().lowercase(Locale.ROOT)
+
+    fun get(username: String): ImageBitmap? = synchronized(cache) { cache.get(keyOf(username)) }
+
+    fun put(username: String, bitmap: ImageBitmap) {
+        synchronized(cache) { cache.put(keyOf(username), bitmap) }
+    }
+}
 
 private data class PersonUi(
     val name: String,
     val role: String,
     val username: String,
-    val githubUrl: String,
+    val githubUrl: String?,
     val telegramUrl: String?,
-    val badgeLabel: String,
     val badgeStyle: BadgeStyle,
 )
 
@@ -72,20 +127,10 @@ private fun AboutContent(
     contributors: List<TeamItem.Person>,
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(Tab.DEVS) }
+    var selectedTab by rememberSaveable { mutableStateOf(Tab.DEVS) }
 
-    val devItems =
-        remember(developers) {
-            developers.map {
-                it.toUi(BadgeStyle.PINK, context.getString(R.string.luminedroid_badge_core_dev))
-            }
-        }
-    val contribItems =
-        remember(contributors) {
-            contributors.map {
-                it.toUi(BadgeStyle.BLUE, context.getString(R.string.luminedroid_badge_contributor))
-            }
-        }
+    val devItems = remember(developers) { developers.map { it.toUi() } }
+    val contribItems = remember(contributors) { contributors.map { it.toUi() } }
     val currentList = if (selectedTab == Tab.DEVS) devItems else contribItems
 
     Column(
@@ -96,14 +141,7 @@ private fun AboutContent(
                 .padding(top = 6.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        HeroCard(
-            onSocialClick = { url ->
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        )
+        HeroCard(onSocialClick = { url -> IntentUtils.openUrl(context, url) })
 
         Column(
             modifier =
@@ -144,7 +182,26 @@ private fun AboutContent(
             count = currentList.size,
         )
 
-        TeamGrid(people = currentList, context = context)
+        if (currentList.isEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
+                Text(
+                    text = stringResource(R.string.luminedroid_team_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp).alpha(0.75f),
+                )
+            }
+        } else {
+            TeamGrid(
+                people = currentList,
+                onOpenUrl = { url -> IntentUtils.openUrl(context, url) },
+            )
+        }
     }
 }
 
@@ -162,43 +219,40 @@ private fun HeroCard(onSocialClick: (String) -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors =
-            CardDefaults.cardColors(containerColor = containerColor),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle gradient overlay for depth
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(180.dp)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = 0.08f),
-                                containerColor.copy(alpha = 0f),
-                            )
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(180.dp)
+                        .background(
+                            brush =
+                                Brush.verticalGradient(
+                                    colors =
+                                        listOf(
+                                            primaryColor.copy(alpha = 0.08f),
+                                            containerColor.copy(alpha = 0f),
+                                        )
+                                )
                         )
-                    )
             )
 
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Icon with enhanced styling
                 Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .background(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    primaryColor,
-                                    secondaryColor,
-                                )
-                            ),
-                            shape = RoundedCornerShape(50),
-                        )
-                        .padding(20.dp),
+                    modifier =
+                        Modifier.size(96.dp)
+                            .background(
+                                brush =
+                                    Brush.linearGradient(
+                                        colors = listOf(primaryColor, secondaryColor)
+                                    ),
+                                shape = CircleShape,
+                            )
+                            .padding(20.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -239,7 +293,7 @@ private fun HeroCard(onSocialClick: (String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     textAlign = TextAlign.Center,
                     lineHeight = 20.sp,
-                    modifier = Modifier.alpha(0.65f).padding(horizontal = 8.dp),
+                    modifier = Modifier.alpha(0.70f).padding(horizontal = 8.dp),
                 )
 
                 Spacer(Modifier.height(24.dp))
@@ -281,14 +335,14 @@ private fun HeroCard(onSocialClick: (String) -> Unit) {
 
 @Composable
 private fun SocialButton(
-    labelRes: Int,
-    icon: androidx.compose.ui.graphics.painter.Painter,
+    @StringRes labelRes: Int,
+    icon: Painter,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier =
-            modifier.height(48.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     ) {
@@ -344,7 +398,7 @@ private fun TeamTabRow(
 @Composable
 private fun TeamTabChip(
     label: String,
-    icon: androidx.compose.ui.graphics.painter.Painter,
+    icon: Painter,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
@@ -360,12 +414,8 @@ private fun TeamTabChip(
         else MaterialTheme.colorScheme.onSurfaceVariant
 
     Surface(
-        modifier =
-            modifier
-                .height(44.dp)
-                .clip(RoundedCornerShape(50))
-                .clickable(onClick = onClick)
-                .alpha(alpha),
+        onClick = onClick,
+        modifier = modifier.height(44.dp).alpha(alpha),
         shape = RoundedCornerShape(50),
         color = containerColor,
     ) {
@@ -419,29 +469,22 @@ private fun SectionHeader(label: String, count: Int) {
 }
 
 @Composable
-private fun TeamGrid(people: List<PersonUi>, context: android.content.Context) {
+private fun TeamGrid(
+    people: List<PersonUi>,
+    onOpenUrl: (String) -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         people.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 row.forEach { person ->
                     PersonCard(
                         person = person,
-                        modifier = Modifier.weight(1f),
-                        onGithub = {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(person.githubUrl))
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        },
-                        onTelegram =
-                            person.telegramUrl?.let { url ->
-                                {
-                                    context.startActivity(
-                                        Intent(Intent.ACTION_VIEW, Uri.parse(url))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    )
-                                }
-                            },
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onGithub = person.githubUrl?.let { url -> { onOpenUrl(url) } },
+                        onTelegram = person.telegramUrl?.let { url -> { onOpenUrl(url) } },
                     )
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -454,7 +497,7 @@ private fun TeamGrid(people: List<PersonUi>, context: android.content.Context) {
 private fun PersonCard(
     person: PersonUi,
     modifier: Modifier,
-    onGithub: () -> Unit,
+    onGithub: (() -> Unit)?,
     onTelegram: (() -> Unit)?,
 ) {
     val badgeContainerColor =
@@ -467,30 +510,42 @@ private fun PersonCard(
             BadgeStyle.PINK -> MaterialTheme.colorScheme.onPrimary
             BadgeStyle.BLUE -> MaterialTheme.colorScheme.onTertiary
         }
+    val badgeLabel =
+        stringResource(
+            when (person.badgeStyle) {
+                BadgeStyle.PINK -> R.string.luminedroid_badge_core_dev
+                BadgeStyle.BLUE -> R.string.luminedroid_badge_contributor
+            }
+        )
 
     Card(
-        modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onGithub),
+        onClick = { onGithub?.invoke() },
+        enabled = onGithub != null,
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors =
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                disabledContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier
-                    .size(80.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = CircleShape,
-                    )
-                    .border(
-                        width = 2.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                        shape = CircleShape,
-                    ),
+                modifier =
+                    Modifier.size(80.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = CircleShape,
+                        )
+                        .border(
+                            width = 2.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            shape = CircleShape,
+                        ),
                 contentAlignment = Alignment.Center,
             ) {
                 GithubAvatar(
@@ -518,9 +573,10 @@ private fun PersonCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 lineHeight = 16.sp,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(0.70f),
+                modifier = Modifier.alpha(0.75f),
             )
 
             Spacer(Modifier.height(3.dp))
@@ -532,7 +588,7 @@ private fun PersonCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.alpha(0.45f),
+                modifier = Modifier.alpha(0.60f),
             )
 
             Spacer(Modifier.height(14.dp))
@@ -545,11 +601,13 @@ private fun PersonCard(
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SocialIconButton(
-                    icon = painterResource(R.drawable.ic_github),
-                    contentDescRes = R.string.luminedroid_github_desc,
-                    onClick = onGithub,
-                )
+                if (onGithub != null) {
+                    SocialIconButton(
+                        icon = painterResource(R.drawable.ic_github),
+                        contentDescRes = R.string.luminedroid_github_desc,
+                        onClick = onGithub,
+                    )
+                }
                 if (onTelegram != null) {
                     SocialIconButton(
                         icon = rememberVectorPainter(Icons.Rounded.Send),
@@ -566,7 +624,7 @@ private fun PersonCard(
                 color = badgeContainerColor,
             ) {
                 Text(
-                    text = person.badgeLabel.uppercase(),
+                    text = badgeLabel.uppercase(),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.8.sp,
@@ -580,13 +638,13 @@ private fun PersonCard(
 
 @Composable
 private fun SocialIconButton(
-    icon: androidx.compose.ui.graphics.painter.Painter,
-    contentDescRes: Int,
+    icon: Painter,
+    @StringRes contentDescRes: Int,
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier =
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.size(38.dp),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
     ) {
@@ -611,25 +669,24 @@ private sealed interface AvatarState {
 
 @Composable
 private fun GithubAvatar(username: String, modifier: Modifier = Modifier) {
+    val cached = remember(username) { AvatarMemoryCache.get(username) }
     val state by
-        produceState<AvatarState>(AvatarState.Loading, username) {
-            value =
+        produceState<AvatarState>(
+            initialValue = cached?.let { AvatarState.Success(it) } ?: AvatarState.Loading,
+            key1 = username,
+        ) {
+            if (cached != null) return@produceState
+            val loaded =
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                            val url = URL("https://github.com/$username.png?size=96")
-                            val conn =
-                                (url.openConnection() as HttpURLConnection).apply {
-                                    connectTimeout = 5_000
-                                    readTimeout = 5_000
-                                    instanceFollowRedirects = true
-                                }
-                            conn.inputStream.use { stream ->
-                                BitmapFactory.decodeStream(stream)?.asImageBitmap()?.let {
-                                    AvatarState.Success(it)
-                                } ?: AvatarState.Error
-                            }
-                        }
-                        .getOrElse { AvatarState.Error }
+                    if (!isActive) return@withContext null
+                    fetchGithubAvatar(username)
+                }
+            value =
+                if (loaded != null) {
+                    AvatarMemoryCache.put(username, loaded)
+                    AvatarState.Success(loaded)
+                } else {
+                    AvatarState.Error
                 }
         }
 
@@ -667,44 +724,77 @@ private fun GithubAvatar(username: String, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
-private fun IconPill(
-    painter: androidx.compose.ui.graphics.painter.Painter,
-    size: androidx.compose.ui.unit.Dp,
-) {
-    Box(
-        modifier =
-            Modifier.size(size)
-                .background(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(50),
-                )
-                .padding(16.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painter,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.fillMaxSize(),
-        )
+private fun fetchGithubAvatar(rawUsername: String): ImageBitmap? {
+    val username = rawUsername.trim()
+    if (!GITHUB_USERNAME_REGEX.matches(username)) return null
+
+    var connection: HttpURLConnection? = null
+    return try {
+        val encoded = Uri.encode(username)
+        val url = URL("https://github.com/$encoded.png?size=$AVATAR_REQUEST_SIZE_PX")
+        val conn =
+            (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = AVATAR_CONNECT_TIMEOUT_MS
+                readTimeout = AVATAR_READ_TIMEOUT_MS
+                instanceFollowRedirects = true
+                useCaches = true
+                setRequestProperty("User-Agent", "LumineDroid-Settings")
+            }
+        connection = conn
+
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            Log.w(AVATAR_TAG, "HTTP $code while loading avatar for $username")
+            return null
+        }
+
+        val bytes =
+            conn.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    total += read
+                    if (total > AVATAR_MAX_BYTES) {
+                        Log.w(AVATAR_TAG, "Avatar exceeded size limit for $username")
+                        return null
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+
+        decodeSampledBitmap(bytes, AVATAR_TARGET_PX)
+    } catch (t: Throwable) {
+        Log.w(AVATAR_TAG, "Failed to load avatar for $username", t)
+        null
+    } finally {
+        connection?.disconnect()
     }
 }
 
-private fun TeamItem.Person.toUi(style: BadgeStyle, label: String) =
+private fun decodeSampledBitmap(bytes: ByteArray, maxSizePx: Int): ImageBitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    var sampleSize = 1
+    while (bounds.outWidth / sampleSize > maxSizePx || bounds.outHeight / sampleSize > maxSizePx) {
+        sampleSize *= 2
+    }
+
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+}
+
+private fun TeamItem.Person.toUi(): PersonUi =
     PersonUi(
         name = name,
         role = role,
         username = username,
-        githubUrl = if (link.startsWith("http")) link else "https://github.com/$username",
-        telegramUrl =
-            telegram
-                .takeIf { it.isNotBlank() }
-                ?.let {
-                    if (it.startsWith("http")) it else "https://t.me/$it"
-                },
-        badgeLabel = label,
-        badgeStyle = style,
+        githubUrl = IntentUtils.normalizeGithubUrl(link, username),
+        telegramUrl = IntentUtils.normalizeTelegramUrl(telegram),
+        badgeStyle = badgeStyle,
     )
-
-typealias Tab = AboutLumineDroidFragment.Tab

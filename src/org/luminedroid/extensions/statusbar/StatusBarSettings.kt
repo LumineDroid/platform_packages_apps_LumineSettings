@@ -1,11 +1,10 @@
 //
-// SPDX-FileCopyrightText: 2026 LumineDroid
+// SPDX-FileCopyrightText: LumineDroid
 // SPDX-License-Identifier: Apache-2.0
 //
 
 package org.luminedroid.extensions.statusbar
 
-import android.content.Context
 import android.os.Bundle
 import androidx.preference.Preference
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent
@@ -14,13 +13,10 @@ import com.android.settings.SettingsPreferenceFragment
 import com.android.settings.search.BaseSearchIndexProvider
 import com.android.settingslib.search.Indexable
 import com.android.settingslib.search.SearchIndexable
-import org.luminedroid.preferences.SystemSettingSwitchPreference
-import org.luminedroid.utils.SystemUtils
 
 @SearchIndexable
 class StatusBarSettings :
     SettingsPreferenceFragment(), Preference.OnPreferenceChangeListener, Indexable {
-    private lateinit var coloredIcons: SystemSettingSwitchPreference
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,14 +28,7 @@ class StatusBarSettings :
     override fun getMetricsCategory(): Int = MetricsEvent.LUMINEDROID
 
     companion object {
-
         @JvmField
-        val SEARCH_INDEX_DATA_PROVIDER =
-            object : BaseSearchIndexProvider(R.xml.extensions_statusbar) {
-                override fun getNonIndexableKeys(context: Context): List<String> {
-                    val keys = super.getNonIndexableKeys(context)
-                    return keys
-                }
-            }
+        val SEARCH_INDEX_DATA_PROVIDER = BaseSearchIndexProvider(R.xml.extensions_statusbar)
     }
 }

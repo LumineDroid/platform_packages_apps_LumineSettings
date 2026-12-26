@@ -3,9 +3,19 @@
      SPDX-FileCopyrightText: 2026 LumineDroid
      SPDX-License-Identifier: Apache-2.0
 -->
-<resources xmlns:androidprv="http://schemas.android.com/apk/prv/res/android">
+<resources>
     <color name="lumine_card_color">@android:color/system_neutral1_10</color>
     <color name="lumine_logo_color">@android:color/system_accent1_900</color>
     <color name="extensions_header_bg">@android:color/system_accent1_50</color>
     <color name="extensions_text_color">@android:color/system_accent1_800</color>
+
+    <!-- Header widget tokens (Light) -->
+    <color name="lumine_header_card_bg">@android:color/system_accent1_100</color>
+    <color name="lumine_header_title_color">@android:color/system_accent1_600</color>
+    <color name="lumine_header_chip_bg">@android:color/system_accent1_200</color>
+    <color name="lumine_header_chip_text">@android:color/system_accent1_800</color>
+    <color name="lumine_header_accent_bg">@android:color/system_accent1_600</color>
+    <color name="lumine_header_accent_text">@android:color/white</color>
+    <color name="lumine_header_maintainer_title">@android:color/system_accent1_900</color>
+    <color name="lumine_header_maintainer_summary">@android:color/system_accent1_700</color>
 </resources>

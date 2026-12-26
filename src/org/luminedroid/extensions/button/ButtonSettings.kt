@@ -1,11 +1,10 @@
 //
-// SPDX-FileCopyrightText: 2026 LumineDroid
+// SPDX-FileCopyrightText: LumineDroid
 // SPDX-License-Identifier: Apache-2.0
 //
 
 package org.luminedroid.extensions.button
 
-import android.content.Context
 import android.os.Bundle
 import androidx.preference.Preference
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent
@@ -18,6 +17,7 @@ import com.android.settingslib.search.SearchIndexable
 @SearchIndexable
 class ButtonSettings :
     SettingsPreferenceFragment(), Preference.OnPreferenceChangeListener, Indexable {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         addPreferencesFromResource(R.xml.extensions_button)
@@ -29,12 +29,6 @@ class ButtonSettings :
 
     companion object {
         @JvmField
-        val SEARCH_INDEX_DATA_PROVIDER =
-            object : BaseSearchIndexProvider(R.xml.extensions_button) {
-                override fun getNonIndexableKeys(context: Context): List<String> {
-                    val keys = super.getNonIndexableKeys(context)
-                    return keys
-                }
-            }
+        val SEARCH_INDEX_DATA_PROVIDER = BaseSearchIndexProvider(R.xml.extensions_button)
     }
 }

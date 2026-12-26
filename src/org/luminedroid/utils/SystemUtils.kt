@@ -1,52 +1,62 @@
-/*
- * Copyright (C) 2025 crDroid Android Project
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
+//
+// SPDX-FileCopyrightText: LumineDroid
+// SPDX-License-Identifier: Apache-2.0
+//
+
 package org.luminedroid.utils
 
+import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import com.android.internal.util.lumine.Utils
 import com.android.settings.R
 
 object SystemUtils {
+    private const val TAG = "SystemUtils"
+    private const val RESTART_DELAY_MS = 2_000L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val restartRunnable = Runnable {
+        runCatching { Utils.restartSystemUI() }
+            .onFailure { Log.e(TAG, "Failed to restart SystemUI", it) }
+    }
+
     @JvmStatic
     fun showSystemUiRestartDialog(context: Context) {
-        AlertDialog
-            .Builder(context)
+        val activity = context as? Activity
+        if (activity == null || activity.isFinishing || activity.isDestroyed) {
+            Log.w(TAG, "Skipping SystemUI restart dialog: context is not an active Activity")
+            return
+        }
+
+        val appContext = context.applicationContext
+        AlertDialog.Builder(activity)
             .setTitle(R.string.systemui_restart_title)
             .setMessage(R.string.systemui_restart_message)
             .setPositiveButton(R.string.systemui_restart_yes) { _, _ ->
-                restartSystemUI(context)
-            }.setNegativeButton(R.string.systemui_restart_not_now, null)
+                restartSystemUI(appContext)
+            }
+            .setNegativeButton(R.string.systemui_restart_not_now, null)
             .show()
     }
 
     @JvmStatic
     fun restartSystemUI(context: Context) {
-        Toast
-            .makeText(
-                context,
+        val appContext = context.applicationContext
+        // Debounce repeated calls so only a single restart is scheduled.
+        mainHandler.removeCallbacks(restartRunnable)
+
+        Toast.makeText(
+                appContext,
                 R.string.systemui_restart_process,
                 Toast.LENGTH_LONG,
-            ).show()
+            )
+            .show()
 
-        Handler(Looper.getMainLooper()).postDelayed({
-            Utils.restartSystemUI()
-        }, 2000) // 2-second delay
+        mainHandler.postDelayed(restartRunnable, RESTART_DELAY_MS)
     }
 }

@@ -1,29 +1,54 @@
-/*
- * Copyright (C) 2026 LumineDroid
- * SPDX-License-Identifier: Apache-2.0
- */
+//
+// SPDX-FileCopyrightText: LumineDroid
+// SPDX-License-Identifier: Apache-2.0
+//
 
 package org.luminedroid.extensions
 
-import android.app.WallpaperManager
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
 import android.os.Build
-import androidx.compose.foundation.*
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -37,53 +62,64 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.settings.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.luminedroid.utils.WallpaperLoader
 
-private data class ExtensionItem(
-    val id: String,
-    val titleRes: Int,
-    val summaryRes: Int,
+private const val HEADER_WALLPAPER_MAX_PX = 320
+
+private data class ExtensionCardSpec(
+    val destination: ExtensionDestination,
+    @StringRes val titleRes: Int,
+    @StringRes val summaryRes: Int,
     val icon: ImageVector,
 )
 
-private val extensionItems =
-    listOf(
-        ExtensionItem(
-            "statusbar",
-            R.string.extensions_statusbar_title,
-            R.string.extensions_statusbar_summary,
-            Icons.Rounded.Wifi,
-        ),
-        ExtensionItem(
-            "quicksettings",
-            R.string.extensions_quicksettings_title,
-            R.string.extensions_quicksettings_summary,
-            Icons.Rounded.GridView,
-        ),
-        ExtensionItem(
-            "button",
-            R.string.extensions_button_title,
-            R.string.extensions_button_summary,
-            Icons.Rounded.TouchApp,
-        ),
-        ExtensionItem(
-            "lockscreen",
-            R.string.extensions_lockscreen_title,
-            R.string.extensions_lockscreen_summary,
-            Icons.Rounded.Lock,
-        ),
-        ExtensionItem(
-            "about",
-            R.string.extensions_about_title,
-            R.string.extensions_about_summary,
-            Icons.Rounded.Info,
-        ),
-        ExtensionItem(
-            "misc",
-            R.string.extensions_misc_title,
-            R.string.extensions_misc_summary,
-            Icons.Rounded.Tune,
-        ),
-    )
+private fun ExtensionDestination.toCardSpec(): ExtensionCardSpec =
+    when (this) {
+        ExtensionDestination.STATUS_BAR ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_statusbar_title,
+                R.string.extensions_statusbar_summary,
+                Icons.Rounded.Wifi,
+            )
+        ExtensionDestination.QUICK_SETTINGS ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_quicksettings_title,
+                R.string.extensions_quicksettings_summary,
+                Icons.Rounded.GridView,
+            )
+        ExtensionDestination.BUTTON ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_button_title,
+                R.string.extensions_button_summary,
+                Icons.Rounded.TouchApp,
+            )
+        ExtensionDestination.LOCK_SCREEN ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_lockscreen_title,
+                R.string.extensions_lockscreen_summary,
+                Icons.Rounded.Lock,
+            )
+        ExtensionDestination.ABOUT ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_about_title,
+                R.string.extensions_about_summary,
+                Icons.Rounded.Info,
+            )
+        ExtensionDestination.MISC ->
+            ExtensionCardSpec(
+                this,
+                R.string.extensions_misc_title,
+                R.string.extensions_misc_summary,
+                Icons.Rounded.Tune,
+            )
+    }
 
 @Composable
 fun LumineExtensionsTheme(content: @Composable () -> Unit) {
@@ -100,27 +136,22 @@ fun LumineExtensionsTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun rememberWallpaperBitmap(): Bitmap? {
-    val context = LocalContext.current
-    return remember {
-        runCatching {
-                val drawable: Drawable =
-                    WallpaperManager.getInstance(context).drawable ?: return@remember null
-                val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 1080
-                val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 1920
-                val scale = 800f / maxOf(w, h).toFloat()
-                val bw = (w * scale).toInt().coerceAtLeast(1)
-                val bh = (h * scale).toInt().coerceAtLeast(1)
-                Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888).also { bmp ->
-                    drawable.setBounds(0, 0, bw, bh)
-                    drawable.draw(Canvas(bmp))
+    // Modifier.blur is only supported on Android 12+ (API 31); skip decoding on older versions.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+
+    val appContext = LocalContext.current.applicationContext
+    val bitmap by
+        produceState<Bitmap?>(initialValue = null, key1 = appContext) {
+            value =
+                withContext(Dispatchers.IO) {
+                    WallpaperLoader.loadBitmap(appContext, HEADER_WALLPAPER_MAX_PX)
                 }
-            }
-            .getOrNull()
-    }
+        }
+    return bitmap
 }
 
 @Composable
-fun ExtensionsHomepage(onItemClick: (String) -> Unit) {
+fun ExtensionsHomepage(onItemClick: (ExtensionDestination) -> Unit) {
     val wallpaperBmp = rememberWallpaperBitmap()
 
     Column(
@@ -130,20 +161,23 @@ fun ExtensionsHomepage(onItemClick: (String) -> Unit) {
     ) {
         HeaderCard(
             wallpaperBmp = wallpaperBmp,
-            modifier = Modifier.fillMaxWidth().height(170.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 170.dp),
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            extensionItems.take(2).forEach { item ->
-                VerticalExtensionCard(
-                    item = item,
-                    modifier = Modifier.weight(1f).height(152.dp),
-                    onClick = { onItemClick(item.id) },
-                )
-            }
+            VerticalExtensionCard(
+                spec = ExtensionDestination.STATUS_BAR.toCardSpec(),
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 152.dp),
+                onClick = { onItemClick(ExtensionDestination.STATUS_BAR) },
+            )
+            VerticalExtensionCard(
+                spec = ExtensionDestination.QUICK_SETTINGS.toCardSpec(),
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 152.dp),
+                onClick = { onItemClick(ExtensionDestination.QUICK_SETTINGS) },
+            )
         }
 
         Row(
@@ -154,27 +188,28 @@ fun ExtensionsHomepage(onItemClick: (String) -> Unit) {
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                extensionItems.drop(2).take(2).forEach { item ->
-                    VerticalExtensionCard(
-                        item = item,
-                        modifier = Modifier.fillMaxWidth().height(140.dp),
-                        onClick = { onItemClick(item.id) },
-                    )
-                }
+                VerticalExtensionCard(
+                    spec = ExtensionDestination.BUTTON.toCardSpec(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                    onClick = { onItemClick(ExtensionDestination.BUTTON) },
+                )
+                VerticalExtensionCard(
+                    spec = ExtensionDestination.LOCK_SCREEN.toCardSpec(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                    onClick = { onItemClick(ExtensionDestination.LOCK_SCREEN) },
+                )
             }
 
-            val about = extensionItems[4]
             AboutCard(
-                item = about,
+                spec = ExtensionDestination.ABOUT.toCardSpec(),
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                onClick = { onItemClick(about.id) },
+                onClick = { onItemClick(ExtensionDestination.ABOUT) },
             )
         }
 
-        val misc = extensionItems[5]
         MiscCard(
-            item = misc,
-            onClick = { onItemClick(misc.id) },
+            spec = ExtensionDestination.MISC.toCardSpec(),
+            onClick = { onItemClick(ExtensionDestination.MISC) },
         )
     }
 }
@@ -194,7 +229,7 @@ private fun HeaderCard(wallpaperBmp: Bitmap?, modifier: Modifier) {
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (wallpaperBmp != null) {
+            if (wallpaperBmp != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Image(
                     bitmap = wallpaperBmp.asImageBitmap(),
                     contentDescription = null,
@@ -203,7 +238,11 @@ private fun HeaderCard(wallpaperBmp: Bitmap?, modifier: Modifier) {
                 )
             }
 
-            Box(modifier = Modifier.matchParentSize().background(headerBg.copy(alpha = 0.45f)))
+            Box(
+                modifier =
+                    Modifier.matchParentSize()
+                        .background(headerBg.copy(alpha = if (wallpaperBmp != null) 0.50f else 1f))
+            )
 
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
@@ -227,6 +266,7 @@ private fun HeaderCard(wallpaperBmp: Bitmap?, modifier: Modifier) {
                     textAlign = TextAlign.Center,
                     lineHeight = 17.sp,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.alpha(0.90f),
                 )
             }
@@ -236,12 +276,13 @@ private fun HeaderCard(wallpaperBmp: Bitmap?, modifier: Modifier) {
 
 @Composable
 private fun VerticalExtensionCard(
-    item: ExtensionItem,
+    spec: ExtensionCardSpec,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Card(
-        modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors =
@@ -256,7 +297,7 @@ private fun VerticalExtensionCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                IconPill(icon = item.icon, size = 42.dp)
+                IconPill(icon = spec.icon, size = 42.dp)
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = null,
@@ -264,9 +305,10 @@ private fun VerticalExtensionCard(
                     modifier = Modifier.size(24.dp).padding(top = 2.dp),
                 )
             }
+            Spacer(Modifier.height(10.dp))
             Column {
                 Text(
-                    text = stringResource(item.titleRes),
+                    text = stringResource(spec.titleRes),
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -274,13 +316,14 @@ private fun VerticalExtensionCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(item.summaryRes),
+                    text = stringResource(spec.summaryRes),
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 16.sp,
                     maxLines = 2,
-                    modifier = Modifier.alpha(0.70f),
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alpha(0.75f),
                 )
             }
         }
@@ -289,12 +332,13 @@ private fun VerticalExtensionCard(
 
 @Composable
 private fun AboutCard(
-    item: ExtensionItem,
+    spec: ExtensionCardSpec,
     modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Card(
-        modifier = modifier.clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors =
@@ -305,10 +349,10 @@ private fun AboutCard(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            IconPill(icon = item.icon, size = 64.dp)
+            IconPill(icon = spec.icon, size = 64.dp)
             Spacer(Modifier.height(10.dp))
             Text(
-                text = stringResource(item.titleRes),
+                text = stringResource(spec.titleRes),
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
@@ -318,14 +362,15 @@ private fun AboutCard(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = stringResource(item.summaryRes),
+                text = stringResource(spec.summaryRes),
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center,
                 lineHeight = 16.sp,
                 maxLines = 4,
-                modifier = Modifier.alpha(0.70f),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(0.75f),
             )
         }
     }
@@ -333,12 +378,12 @@ private fun AboutCard(
 
 @Composable
 private fun MiscCard(
-    item: ExtensionItem,
+    spec: ExtensionCardSpec,
     onClick: () -> Unit,
 ) {
     Card(
-        modifier =
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         colors =
@@ -350,7 +395,7 @@ private fun MiscCard(
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
-                    text = stringResource(item.titleRes),
+                    text = stringResource(spec.titleRes),
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -358,16 +403,17 @@ private fun MiscCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = stringResource(item.summaryRes),
+                    text = stringResource(spec.summaryRes),
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     lineHeight = 16.sp,
                     maxLines = 2,
-                    modifier = Modifier.alpha(0.70f),
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alpha(0.75f),
                 )
             }
-            IconPill(icon = item.icon, size = 44.dp)
+            IconPill(icon = spec.icon, size = 44.dp)
         }
     }
 }
